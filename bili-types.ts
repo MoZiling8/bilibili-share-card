@@ -71,6 +71,7 @@ export interface BiliClientContract {
   notifications(source: NotificationSource, cursor: NotificationCursor | undefined, options: CallOptions): Promise<NotificationList>;
   subtitles(bvid: string, cid: number, options: CallOptions): Promise<{ tracks: SubtitleTrack[]; loginRequired: boolean }>;
   subtitle(url: string, options: CallOptions): Promise<SubtitleCue[]>;
+  speechClip?(id:string,cid:number,limit:number,options:CallOptions,duration:number,from:number,to:number):Promise<{bytes:Buffer;origin:number;trackSeconds?:number;fetched:number}>;
   media(bvid: string, cid: number, maxBytes: number, options: CallOptions, overviewSeconds?:number, clip?:[number,number]): Promise<Media & {preview?:import('./client.ts').PreviewMap}>;
   image(url: string, maxBytes: number, options: CallOptions): Promise<Media>;
   account(options: CallOptions): Promise<{ mid: number; name: string }>;
@@ -97,6 +98,7 @@ export interface QQVideoShareService {
   videoShareDelivery(input: QQVideoShareKey): Promise<QQVideoShareReceipt> | QQVideoShareReceipt;
 }
 export interface VisionService {
+  transcribeLocal?(input:{sessionId:string;mediaRef:string;fromSeconds:number;toSeconds:number},options?:{signal?:AbortSignal}):Promise<{text:string;events:string[];seconds:number}>;
   readonly audiovisualApiVersion?: string;
   status(): { audiovisualApiVersion?: string };
   offerMedia(input: { sessionId: string; mime: string; base64: string }, options?: { signal?: AbortSignal }): Promise<{ mediaRef: string; expiresAt: string; info: unknown }>;

@@ -248,12 +248,12 @@ export function previewIndex(head:Buffer,offset:number,total:number,duration:num
   const idx=boxes(head,offset);
   requireSegment(idx.length===1 && idx[0].name==='sidx');
   const p=idx[0].pos,version=head[p];
-  requireSegment((version===0||version===1)&&p+32<=head.length);
+  requireSegment((version===0||version===1)&&p+(version===1?44:36)<=head.length);
   const scale=head.readUInt32BE(p+8);
   const wide=version===1;
   const countPos=p+(wide?30:22);
   const count=head.readUInt16BE(countPos);
-  requireSegment(scale>0 && count>=6 && count<=10000 && countPos+2+12*count===head.length);
+  requireSegment(scale>0 && count>=(clip?1:6) && count<=10000 && countPos+2+12*count===head.length);
   const delta=wide?Number(head.readBigUInt64BE(p+20)):head.readUInt32BE(p+16);
   let start=head.length+delta,ticks=0;
   const list:{start:number;size:number;len:number;ticks:number}[]=[];
@@ -262,13 +262,13 @@ export function previewIndex(head:Buffer,offset:number,total:number,duration:num
     requireSegment(size>8 && size<0x80000000 && start+size<=total && len>0 && len<=scale*60);
     list.push({start,size,len,ticks});ticks+=len;start+=size;
   }
-  requireSegment(Math.abs(ticks/scale-duration)<3 && ticks/scale>=30);
+  requireSegment(Math.abs(ticks/scale-duration)<3 && (clip||ticks/scale>=30));
   if(clip){
     const [from,to]=clip;
     requireSegment(Number.isFinite(from)&&Number.isFinite(to)&&from>=0&&to>from&&to<=duration&&to-from<=60);
     const chosen=list.filter(x=>(x.ticks+x.len)/scale>from&&x.ticks/scale<to);
     requireSegment(chosen.length>=1&&chosen.length<=24);
-    return {scale,chosen};
+    return {scale,chosen,trackSeconds:ticks/scale};
   }
   let next=0;
   const chosen=[.045,.225,.415,.595,.775,.955].map((f,i)=>{
@@ -276,7 +276,7 @@ export function previewIndex(head:Buffer,offset:number,total:number,duration:num
     return list[next++];
   });
   requireSegment(new Set(chosen).size===6);
-  return {scale,chosen};
+  return {scale,chosen,trackSeconds:ticks/scale};
 }
 export class BiliClient implements BiliClientContract {
   private transport: Transport;
@@ -735,11 +735,18 @@ export class BiliClient implements BiliClientContract {
     }
     if (response.body.length > maxBytes) throw new BiliError('too_large'); return response.body;
   }
-  private async sampleTrack(id:string,cid:number,sourceBytes:number,maxBytes:number,options:CallOptions,duration:number,clip?:[number,number]){
+  async speechClip(id:string,cid:number,limit:number,options:CallOptions,duration:number,from:number,to:number){
+    bvid(id);integer(cid);
+    requireSegment(Number.isSafeInteger(limit)&&limit>0&&limit<=64*1024*1024 && Number.isFinite(duration)
+      && Number.isFinite(from)&&from>=0&&Number.isFinite(to)&&to<=duration&&to>from&&to-from<=60);
+    const result=await this.sampleTrack(id,cid,0,Math.min(limit,4*1024*1024),options,duration,[from,to],true);
+    return {bytes:result.bytes,trackSeconds:result.trackSeconds,origin:result.preview.segments[0].at,fetched:result.preview.fetchedBytes};
+  }
+  private async sampleTrack(id:string,cid:number,sourceBytes:number,maxBytes:number,options:CallOptions,duration:number,clip?:[number,number],speech=false){
     const data=apiData(await this.request('/x/player/playurl',{bvid:id,cid:String(cid),qn:'32',fnval:'16',fnver:'0',fourk:'0'},options));
-    const tracks=data.dash?.video;
+    const tracks=speech?data.dash?.audio:data.dash?.video;
     requireSegment(Array.isArray(tracks)&&Math.abs(data.dash.duration-duration)<3);
-    const track=tracks.find(t=>t.id===32&&t.codecid===7)??tracks.find(t=>t.id===16&&t.codecid===7);
+    const track=speech?tracks.filter(t=>t.mime_type==='audio/mp4'&&/^mp4a\./i.test(t.codecs)).sort((a,b)=>a.bandwidth-b.bandwidth)[0]:tracks.find(t=>t.id===32&&t.codecid===7)??tracks.find(t=>t.id===16&&t.codecid===7);
     const info=track?.segment_base;
     const bounds=/^(\d{1,7})-(\d{1,7})$/.exec(info?.index_range??'');
     requireSegment(bounds && info.initialization==='0-'+(Number(bounds[1])-1) && Number(bounds[2])<262144);
@@ -761,7 +768,7 @@ export class BiliClient implements BiliClientContract {
       return response.body;
     };
     const head=await take(0,Number(bounds[2])+1);
-    const {scale,chosen}=previewIndex(head,Number(bounds[1]),total,duration,clip);
+    const {scale,chosen,trackSeconds}=previewIndex(head,Number(bounds[1]),total,duration,clip);
     if(chosen.reduce((v,x)=>v+x.size,spent)>maxBytes)throw new BiliError('too_large');
     const parts=[head.subarray(0,Number(bounds[1]))];
     const segments:PreviewMap['segments']=[];
@@ -783,7 +790,7 @@ export class BiliClient implements BiliClientContract {
       segments.push({at:part.ticks/scale,start:clock/scale,length:part.len/scale});
       clock+=part.len;
     }
-    return {bytes:Buffer.concat(parts),mime:'video/mp4' as const,preview:{sourceBytes,trackBytes:total,fetchedBytes:spent,segments}};
+    return {bytes:Buffer.concat(parts),mime:'video/mp4' as const,trackSeconds,preview:{sourceBytes,trackBytes:total,fetchedBytes:spent,segments}};
   }
   async media(id: string, cid: number, maxBytes: number, options: CallOptions, overviewSeconds?:number, clip?:[number,number]): Promise<Media & {preview?:PreviewMap}> {
     bvid(id); integer(cid);

@@ -331,8 +331,23 @@ export class BiliRuntime {
     }
     const data = await withSignal(snapshot.result, options.signal); check();
     if (!data.available) return { ...data, tracks: [], audioEnabled: this.options.config().audioEnabled, untrusted: true };
+    const target=this.get(reference,id).video;
+    const duration='parts' in target?target.parts.find(p=>p.page===page.part)?.duration:undefined;
+    // Use all validated cues, not just the first page included in the chat budget.
+    const gaps:{start:number;end:number}[]=[];
+    if(duration && page.offset===0){
+      let end=0;
+      const threshold=Math.min(25,Math.max(7,duration*.08));
+      for(const cue of data.cues.filter(c=>c.text.trim()).sort((a,b)=>a.from-b.from)){
+        if(cue.from>=duration||cue.to<=cue.from)continue;
+        if(cue.from-end>=threshold)gaps.push({start:end,end:cue.from});
+        end=Math.max(end,cue.to);
+      }
+      if(duration-end>=threshold)gaps.push({start:end,end:duration});
+      gaps.sort((a,b)=>(b.end-b.start)-(a.end-a.start));
+    }
     const count = 60;
-    return { available: true, tracks: data.tracks.map(track => ({ ...track })), language: data.language,
+    return { available: true, audioEnabled:this.options.config().audioEnabled, gaps:gaps.slice(0,3), tracks: data.tracks.map(track => ({ ...track })), language: data.language,
       cues: data.cues.slice(page.offset, page.offset + count).map(cue => ({ ...cue })),
       nextOffset: page.offset + count < data.cues.length ? page.offset + count : undefined, untrusted: true };
   }
@@ -384,6 +399,41 @@ export class BiliRuntime {
         const ref = this.get(args.videoRef, id);
         const video = 'parts' in ref.video ? ref.video : await this.client.video(ref.video.bvid, options);
         ref.video = video;
+        if(action==='transcribe'){
+          const part=video.parts.find(x=>x.page===integer(args.part,1));
+          const start=args.fromSeconds,end=args.toSeconds;
+          if(!part||typeof start!=='number'||typeof end!=='number'||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>60||end>part.duration)throw new BiliError('invalid_input');
+          const binding=this.vision;
+          if(!binding?.service.transcribeLocal||!this.client.speechClip)throw new BiliError('vision_unavailable');
+          const check=()=>{
+            this.checkOperation(identity,options);
+            if(this.vision!==binding||binding.signal.aborted||!this.options.config().audioEnabled)throw new BiliError('invalid_input');
+          };
+          check();
+          const signal=AbortSignal.any([binding.signal,options.signal??this.options.signal]);
+          const clip=await this.client.speechClip(video.bvid,part.cid,this.options.config().maxMediaBytes,{...options,signal,assertCurrent:check},part.duration,start,end);
+          check();
+          const media={sessionId:id,mime:'audio/mp4',base64:clip.bytes.toString('base64')};
+          const offer=async()=>{
+            for(let i=0;;i++){
+              check();
+              try{return await binding.service.offerMedia(media,{signal});}
+              catch(e){
+                if((e as {code?:string})?.code!=='busy'||i>=12)throw e;
+                await new Promise(resolve=>setTimeout(resolve,150));
+              }
+            }
+          };
+          const offered=await offer();
+          const input={sessionId:id,mediaRef:offered.mediaRef};
+          try{
+            check();
+            const result=await binding.service.transcribeLocal({...input,fromSeconds:Math.max(0,start-clip.origin),toSeconds:end-clip.origin},{signal});
+            check();
+            const line=result.text.replace(/\s+/g,' ').trim().slice(0,2500);
+            return {from:start,seconds:result.seconds,trackSeconds:clip.trackSeconds,kib:Math.ceil(clip.fetched/1024),text:line,events:result.events,untrusted:true};
+          }finally{await binding.service.release(input).catch(()=>{});}
+        }
         if (action === 'danmaku') {
           if (!this.options.config().danmakuEnabled) throw new BiliError('danmaku_disabled');
           const part = video.parts.find(p => p.page === integer(args.part, 1)); if (!part) throw new BiliError('invalid_input');
