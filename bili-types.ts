@@ -98,7 +98,7 @@ export interface QQVideoShareService {
   videoShareDelivery(input: QQVideoShareKey): Promise<QQVideoShareReceipt> | QQVideoShareReceipt;
 }
 export interface VisionService {
-  transcribeLocal?(input:{sessionId:string;mediaRef:string;fromSeconds:number;toSeconds:number},options?:{signal?:AbortSignal}):Promise<{text:string;events:string[];seconds:number}>;
+  transcribeVideo?(input:{sessionId:string;mediaRef:string;fromSeconds:number;toSeconds:number},options?:{signal?:AbortSignal}):Promise<{engine:"local"|"cloud";text:string;events:string[];seconds:number}>;
   readonly audiovisualApiVersion?: string;
   status(): { audiovisualApiVersion?: string };
   offerMedia(input: { sessionId: string; mime: string; base64: string }, options?: { signal?: AbortSignal }): Promise<{ mediaRef: string; expiresAt: string; info: unknown }>;
