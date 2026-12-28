@@ -1,6 +1,6 @@
 {
   "module": "bilibili-share-card",
-  "version": "2026.12.28.3",
+  "version": "2026.12.28.4",
   "files": [
     {
       "source": "qq-main.js",
@@ -26,8 +26,9 @@
     {
       "source": "surf-bilibili-client.ts",
       "path": "plugins/surf/sub/bilibili/src/client.ts",
-      "sha256": "bc74cf4e6666a191b44fe3cc423d11229c491fdac22bf6413b210ad42a8daa88",
+      "sha256": "ff80c74bd889fc57c2ae28300bab0066d31ce8c38201a837d7a241d61bf57fae",
       "accept": [
+        "ff80c74bd889fc57c2ae28300bab0066d31ce8c38201a837d7a241d61bf57fae",
         "bc74cf4e6666a191b44fe3cc423d11229c491fdac22bf6413b210ad42a8daa88",
         "59e424dd67739b38f30cdd07e27b3cc7f9f59e4083f5f79c52366b764cb40e4b",
         "96385a9a8feaf19d6393f622b038535d49cb3862e3b0873c26345a45a61bfd29"
@@ -101,8 +102,9 @@
     {
       "source": "bili-runtime.ts",
       "path": "plugins/surf/sub/bilibili/src/runtime.ts",
-      "sha256": "3b3501037f7259ef412c2f123e588ad1119010a1e0f0dcf9e37c03bd5b380ce5",
+      "sha256": "f721326705982759d002de228d9412eaab83039bcff3b200fac89e15aab8ae0b",
       "accept": [
+        "f721326705982759d002de228d9412eaab83039bcff3b200fac89e15aab8ae0b",
         "3b3501037f7259ef412c2f123e588ad1119010a1e0f0dcf9e37c03bd5b380ce5",
         "e9f7a11ef41a8ebb517c547bd2b39872c44dd20170b8085234fe8e28ebeb1de2",
         "2a17e8f8a3757b863b6625959b5f63caa3ca15afdff22c12d684d8fbfd15a217"
@@ -124,13 +126,25 @@
     {
       "source": "bili-types.ts",
       "path": "plugins/surf/sub/bilibili/src/types.ts",
-      "sha256": "42b9eb55437ec7f59e69ecd3ab21f580c4662bb5b97ef0403c73091953ce3e6c",
+      "sha256": "c8bab23838ac75a1bc2ccc24013702350ed62754ce9b3cba498cb4013f8ad399",
       "accept": [
+        "c8bab23838ac75a1bc2ccc24013702350ed62754ce9b3cba498cb4013f8ad399",
         "42b9eb55437ec7f59e69ecd3ab21f580c4662bb5b97ef0403c73091953ce3e6c",
         "e3ac83293919c31edae731358466cbdf502b67569fb5440cd4c8bf063b436f63"
       ],
       "create": false,
       "optionalBase": "plugins/surf/sub/bilibili/src/types.ts"
+    },
+    {
+      "source": "bili-index.ts",
+      "path": "plugins/surf/sub/bilibili/src/index.ts",
+      "sha256": "be412b3753fc017f47adec869c9cec417aa6670d751d981d5f95ebd22acddf8d",
+      "accept": [
+        "be412b3753fc017f47adec869c9cec417aa6670d751d981d5f95ebd22acddf8d",
+        "a3ce116fed52ba8ec8ba4be1209ea09ffdf6c6f25fe81e446a24418725c1371f"
+      ],
+      "create": false,
+      "optionalBase": "plugins/surf/sub/bilibili/src/index.ts"
     }
   ]
 }
