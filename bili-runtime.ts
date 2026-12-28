@@ -404,7 +404,7 @@ export class BiliRuntime {
           const start=args.fromSeconds,end=args.toSeconds;
           if(!part||typeof start!=='number'||typeof end!=='number'||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>60||end>part.duration)throw new BiliError('invalid_input');
           const binding=this.vision;
-          if(!binding?.service.transcribeLocal||!this.client.speechClip)throw new BiliError('vision_unavailable');
+          if(!binding?.service.transcribeVideo||!this.client.speechClip)throw new BiliError('vision_unavailable');
           const check=()=>{
             this.checkOperation(identity,options);
             if(this.vision!==binding||binding.signal.aborted||!this.options.config().audioEnabled)throw new BiliError('invalid_input');
@@ -428,10 +428,10 @@ export class BiliRuntime {
           const input={sessionId:id,mediaRef:offered.mediaRef};
           try{
             check();
-            const result=await binding.service.transcribeLocal({...input,fromSeconds:Math.max(0,start-clip.origin),toSeconds:end-clip.origin},{signal});
+            const result=await binding.service.transcribeVideo({...input,fromSeconds:Math.max(0,start-clip.origin),toSeconds:end-clip.origin},{signal});
             check();
             const line=result.text.replace(/\s+/g,' ').trim().slice(0,2500);
-            return {from:start,seconds:result.seconds,trackSeconds:clip.trackSeconds,kib:Math.ceil(clip.fetched/1024),text:line,events:result.events,untrusted:true};
+            return {engine:result.engine,from:start,seconds:result.seconds,trackSeconds:clip.trackSeconds,kib:Math.ceil(clip.fetched/1024),text:line,events:result.events,untrusted:true};
           }finally{await binding.service.release(input).catch(()=>{});}
         }
         if (action === 'danmaku') {
