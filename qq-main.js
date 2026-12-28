@@ -3515,6 +3515,106 @@ var TextContinuations = class {
 };
 
 // src/runtime.ts
+// QQ restart recovery. The cursor contains no message bodies or raw account IDs.
+function gapCandidates(rows, user, config, start, end) {
+  const ids = new Set(), out = [];
+  for (const raw of rows.slice(-50)) {
+    try {
+      if (!Number.isSafeInteger(raw?.time) || raw.time < start || raw.time > end ||
+          privateSender(raw, config) !== user || account(raw.sender?.user_id) !== user ||
+          raw.group_id || raw.recalled || raw.is_recalled || raw.is_deleted) continue;
+      const key = id(raw.message_id);
+      if (key === "0" || ids.has(key)) continue;
+      const bytes = Buffer.byteLength(JSON.stringify(raw));
+      const event = privateEvent(raw, config, bytes);
+      if (!event || !event.segments.length) continue;
+      ids.add(key);
+      out.push({ raw, bytes, key });
+    } catch { /* A malformed row must not prevent later messages from being received. */ }
+  }
+  return out.sort((a,b) => a.raw.time - b.raw.time);
+}
+class PrivateGap {
+  constructor(runtime) {
+    this.r = runtime;
+    this.reset();
+  }
+  reset() {
+    this.epoch = {};
+    this.session = undefined;
+    this.next = 0;
+    this.scan = undefined;
+  }
+  ready(session) {
+    const r = this.r;
+    if (this.busy || !session || r.signal.aborted || r.state.state !== "online" || r.stopped) return;
+    if (this.session && this.session !== session) this.reset();
+    if (Date.now() < this.next) return;
+    this.session = session;
+    const epoch = this.epoch;
+    this.next = Date.now()+5000;
+    this.busy = this.step(epoch,session).catch(() => {
+      if (this.live(epoch)) this.log("unavailable");
+    }).finally(() => { this.busy = undefined; });
+  }
+  live(epoch) {
+    return this.epoch===epoch && !this.r.signal.aborted && !this.r.stopped && this.r.state.state==="online";
+  }
+  log(status,count=0) {
+    try { this.r.ctx.logger.info("QQ 私聊补收", {status,count}); } catch {}
+  }
+  async step(epoch,session) {
+    const r=this.r, {config,ctx}=r;
+    const users=[...new Set(config.allowedUsers)].filter(u=>u!==config.accountId).sort();
+    if(!users.length)return;
+    const file="private-gap-"+digest(config.accountId)+".json";
+    const scope=digest([config.accountId,users,session,config.permission,config.connectionMode]);
+    const now=Date.now();
+    const current=async()=>this.live(epoch) && await ctx.sessions.current()===session && this.live(epoch);
+    if (!this.scan) {
+      const prev=await ctx.config.read(file);
+      if(!await current())return;
+      const active=prev?.version===1 && prev.scope===scope && Number.isSafeInteger(prev.at) &&
+        prev.at<=now && now-prev.at<=600000;
+      this.scan={start:Math.floor((prev.at||now)/1000)-3,end:Math.floor(now/1000)+2,
+        pass:active?0:3,seen:new Set()};
+      this.log(active?"checking":"baseline");
+    }
+    const batch=this.scan;
+    if(batch.pass<3){
+      let count=0,errors=0;
+      for(const user of users){
+        if(!await current())return;
+        try{
+          const page=await r.bot.request("get_friend_msg_history",{user_id:Number(user),count:50},r.signal,false,6000);
+          if(!Array.isArray(page?.messages))throw Error("history unavailable");
+          if(!await current())return;
+          for(const row of gapCandidates(page.messages,user,config,batch.start,batch.end)){
+            const peer="direct:"+user, key=peer+"/"+row.key;
+            if(batch.seen.has(key)||r.inflight.has(key))continue;
+            const saved=await ctx.config.read("inbox-"+digest([config.accountId,peer,row.key])+".json");
+            // Never re-run an accepted message or an uncertain media/tool operation.
+            if(saved && Object.keys(saved).length){batch.seen.add(key);continue;}
+            if(!await current() || (await r.channel.context(peer)).id!==session || !this.live(epoch))return;
+            if(r.inflight.has(key))continue;
+            if(r.inflight.size>=64){errors++;break;}
+            r.accept(row.raw,row.bytes);
+            if(r.inflight.has(key)){batch.seen.add(key);count++;}
+          }
+        }catch{errors++;}
+      }
+      if(!this.live(epoch))return;
+      batch.pass++;
+      if(count || errors || batch.pass===3)this.log(errors?"incomplete":count?"accepted":"checked",count);
+      if(batch.pass<3){this.next=Date.now()+(batch.pass===1?3000:8000);return;}
+    }
+    if(!await current())return;
+    await ctx.config.save(file,{version:1,scope,at:now});
+    if(this.live(epoch))this.next=Date.now()+15000;
+  }
+}
+
+
 var QQRuntime = class {
   ctx;
   config;
@@ -3579,9 +3679,11 @@ var QQRuntime = class {
         return "host_blocked";
       }
     });
+    this.gap = new PrivateGap(this);
     this.bot = new OneBot(config, this.signal, (event, wireBytes) => this.accept(event, wireBytes), (state) => {
       const changed = this.state.state !== state.state;
       this.state = state;
+      if(changed)this.gap.reset();
       if (changed && !this.signal.aborted) {
         try {
           ctx.emit("plugin:qq:connection-changed", { accountId: config.accountId, state: state.state });
@@ -3719,6 +3821,7 @@ var QQRuntime = class {
             this.directSending = task.catch(() => {
             });
             await task;
+            if(this.bindingState.state==="ready" && this.bindingState.sessionId===sessionId2)this.gap.ready(sessionId2);
           } else this.bindingState = { state: "waiting" };
         }
       } catch (error) {
@@ -4349,7 +4452,7 @@ var QQRuntime = class {
       this.channel.dispose();
     } catch {
     }
-    this.stopPromise = Promise.allSettled([...this.pending, this.tail, this.directSending, this.sending, this.miniAppSending, this.bindingSync, this.media.dispose()]).then(() => {
+    this.stopPromise = Promise.allSettled([this.gap.busy, ...this.pending, this.tail, this.directSending, this.sending, this.miniAppSending, this.bindingSync, this.media.dispose()]).then(() => {
     });
     return this.stopPromise;
   }
