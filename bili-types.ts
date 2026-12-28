@@ -97,8 +97,11 @@ export interface QQVideoShareService {
   sendVideoShare(input: QQVideoShareInput, options: { signal?: AbortSignal; permission: 'full' }): Promise<QQVideoShareReceipt> | QQVideoShareReceipt;
   videoShareDelivery(input: QQVideoShareKey): Promise<QQVideoShareReceipt> | QQVideoShareReceipt;
 }
+type SpeechInput={sessionId:string;mediaRef:string;fromSeconds:number;toSeconds:number};
+type SpeechOutput={engine:"local"|"cloud";text:string;events:string[];seconds:number;cloudMs?:number;decodeMs?:number;speechMs?:number};
 export interface VisionService {
-  transcribeVideo?(input:{sessionId:string;mediaRef:string;fromSeconds:number;toSeconds:number},options?:{signal?:AbortSignal}):Promise<{engine:"local"|"cloud";text:string;events:string[];seconds:number}>;
+  transcribePair?(inputs:SpeechInput[],options?:{signal?:AbortSignal}):Promise<(SpeechOutput|null)[]>;
+  transcribeVideo?(input:SpeechInput,options?:{signal?:AbortSignal}):Promise<SpeechOutput>;
   readonly audiovisualApiVersion?: string;
   status(): { audiovisualApiVersion?: string };
   offerMedia(input: { sessionId: string; mime: string; base64: string }, options?: { signal?: AbortSignal }): Promise<{ mediaRef: string; expiresAt: string; info: unknown }>;
