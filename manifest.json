@@ -1,12 +1,13 @@
 {
   "module": "bilibili-share-card",
-  "version": "2026.12.28.7",
+  "version": "2026.12.28.9",
   "files": [
     {
       "source": "qq-main.js",
       "path": "plugins/qq/main.js",
-      "sha256": "d10f7368f4b727e563bbef7935a76e3ae03a42a2fa6dca2af95b331a1919ed77",
+      "sha256": "65ea6864ff27f8215b20f22ebc8926ac1cf10ae9ac390a04afbc29a61e6235da",
       "accept": [
+        "65ea6864ff27f8215b20f22ebc8926ac1cf10ae9ac390a04afbc29a61e6235da",
         "d10f7368f4b727e563bbef7935a76e3ae03a42a2fa6dca2af95b331a1919ed77",
         "53ce48684a02f1cc777e052d2a5befb488334cef130139935f29e3f55e03c59a",
         "bd931ce78681483394d461c91569ad458105f40205701036ce1d293de3c4a1b6",
