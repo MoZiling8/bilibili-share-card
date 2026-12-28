@@ -213,6 +213,71 @@ export interface BiliClientOptions {
   publicationNow?: () => number;
   publicationSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
+
+export type PreviewMap = {sourceBytes:number; trackBytes:number; fetchedBytes:number; segments:{at:number;start:number;length:number}[]};
+function requireSegment(ok:unknown): asserts ok {
+  if(!ok)throw new BiliError('unsupported_media');
+}
+// Accept only bounded, ordinary ISO BMFF boxes. No external data references or recursive indexes.
+function boxes(data:Buffer,start=0,end=data.length) {
+  const result:{name:string;pos:number;end:number}[]=[];
+  while(start<end){
+    requireSegment(start+8<=end && result.length<1024);
+    const size=data.readUInt32BE(start);
+    requireSegment(size>=8 && size<=end-start);
+    result.push({name:data.toString('ascii',start+4,start+8),pos:start+8,end:start+size});
+    start+=size;
+  }
+  return result;
+}
+function clockSegment(data:Buffer,time:number){
+  const top=boxes(data);
+  const movie=top.filter(b=>b.name==='moof');
+  requireSegment(movie.length===1 && top.some(b=>b.name==='mdat') && time>=0 && Number.isSafeInteger(time));
+  const tracks=boxes(data,movie[0].pos,movie[0].end).filter(b=>b.name==='traf');
+  requireSegment(tracks.length===1);
+  const clocks=boxes(data,tracks[0].pos,tracks[0].end).filter(b=>b.name==='tfdt');
+  requireSegment(clocks.length===1);
+  const {pos,end}=clocks[0];
+  if(data[pos]===1 && end-pos===12)data.writeBigUInt64BE(BigInt(time),pos+4);
+  else {requireSegment(data[pos]===0 && end-pos===8 && time<=0xffffffff);data.writeUInt32BE(time,pos+4);}
+}
+export function previewIndex(head:Buffer,offset:number,total:number,duration:number,clip?:[number,number]){
+  const init=boxes(head,0,offset);
+  requireSegment(init[0]?.name==='ftyp' && init.some(b=>b.name==='moov'));
+  const idx=boxes(head,offset);
+  requireSegment(idx.length===1 && idx[0].name==='sidx');
+  const p=idx[0].pos,version=head[p];
+  requireSegment((version===0||version===1)&&p+32<=head.length);
+  const scale=head.readUInt32BE(p+8);
+  const wide=version===1;
+  const countPos=p+(wide?30:22);
+  const count=head.readUInt16BE(countPos);
+  requireSegment(scale>0 && count>=6 && count<=10000 && countPos+2+12*count===head.length);
+  const delta=wide?Number(head.readBigUInt64BE(p+20)):head.readUInt32BE(p+16);
+  let start=head.length+delta,ticks=0;
+  const list:{start:number;size:number;len:number;ticks:number}[]=[];
+  for(let n=0;n<count;n++){
+    const at=countPos+2+n*12,size=head.readUInt32BE(at),len=head.readUInt32BE(at+4);
+    requireSegment(size>8 && size<0x80000000 && start+size<=total && len>0 && len<=scale*60);
+    list.push({start,size,len,ticks});ticks+=len;start+=size;
+  }
+  requireSegment(Math.abs(ticks/scale-duration)<3 && ticks/scale>=30);
+  if(clip){
+    const [from,to]=clip;
+    requireSegment(Number.isFinite(from)&&Number.isFinite(to)&&from>=0&&to>from&&to<=duration&&to-from<=60);
+    const chosen=list.filter(x=>(x.ticks+x.len)/scale>from&&x.ticks/scale<to);
+    requireSegment(chosen.length>=1&&chosen.length<=24);
+    return {scale,chosen};
+  }
+  let next=0;
+  const chosen=[.045,.225,.415,.595,.775,.955].map((f,i)=>{
+    while(next<list.length-6+i && list[next].ticks+list[next].len/2<ticks*f)next++;
+    return list[next++];
+  });
+  requireSegment(new Set(chosen).size===6);
+  return {scale,chosen};
+}
 export class BiliClient implements BiliClientContract {
   private transport: Transport;
   private aborter = new AbortController();
@@ -670,13 +735,67 @@ export class BiliClient implements BiliClientContract {
     }
     if (response.body.length > maxBytes) throw new BiliError('too_large'); return response.body;
   }
-  async media(id: string, cid: number, maxBytes: number, options: CallOptions): Promise<Media> {
+  private async sampleTrack(id:string,cid:number,sourceBytes:number,maxBytes:number,options:CallOptions,duration:number,clip?:[number,number]){
+    const data=apiData(await this.request('/x/player/playurl',{bvid:id,cid:String(cid),qn:'32',fnval:'16',fnver:'0',fourk:'0'},options));
+    const tracks=data.dash?.video;
+    requireSegment(Array.isArray(tracks)&&Math.abs(data.dash.duration-duration)<3);
+    const track=tracks.find(t=>t.id===32&&t.codecid===7)??tracks.find(t=>t.id===16&&t.codecid===7);
+    const info=track?.segment_base;
+    const bounds=/^(\d{1,7})-(\d{1,7})$/.exec(info?.index_range??'');
+    requireSegment(bounds && info.initialization==='0-'+(Number(bounds[1])-1) && Number(bounds[2])<262144);
+    const url=playableUrl({url:track.base_url,backup_url:track.backup_url});
+    let total=0,spent=0;
+    const take=async(start:number,size:number)=>{
+      if(size>8*1024*1024 || spent+size>maxBytes)throw new BiliError('too_large');
+      const end=start+size-1;
+      const response=await this.transport.request(url,{...this.options(options),maxBytes:size,segmentRange:true,
+        headers:{Accept:'*/*','User-Agent':USER_AGENT,Referer:'https://www.bilibili.com/',Range:'bytes='+start+'-'+end,'Accept-Encoding':'identity'}});
+      if([401,403,412,429,503].includes(response.status))throw new BiliError('access_blocked');
+      const h=response.headers;
+      const span=typeof h['content-range']==='string' && /^bytes (\d+)-(\d+)\/(\d+)$/.exec(h['content-range']);
+      requireSegment(response.status===206 && span && Number(span[1])===start && Number(span[2])===end &&
+        Number.isSafeInteger(Number(span[3])) && Number(span[3])>end && (!total || total===Number(span[3])) &&
+        (!h['content-encoding']||h['content-encoding']==='identity') && !/^multipart/i.test(String(h['content-type'])) &&
+        response.body.length===size && (h['content-length']===undefined||h['content-length']===String(size)));
+      total=Number(span[3]);spent+=size;
+      return response.body;
+    };
+    const head=await take(0,Number(bounds[2])+1);
+    const {scale,chosen}=previewIndex(head,Number(bounds[1]),total,duration,clip);
+    if(chosen.reduce((v,x)=>v+x.size,spent)>maxBytes)throw new BiliError('too_large');
+    const parts=[head.subarray(0,Number(bounds[1]))];
+    const segments:PreviewMap['segments']=[];
+    let clock=0;
+    // Consecutive segments share requests, but each request has a hard 8 MiB cap.
+    let block:Buffer=Buffer.alloc(0),base=-1;
+    for(const [index,part] of chosen.entries()){
+      if(part.start<base||part.start+part.size>base+block.length){
+        let size=part.size;
+        for(const next of chosen.slice(index+1)){
+          if(next.start!==part.start+size||size+next.size>8*1024*1024)break;
+          size+=next.size;
+        }
+        block=await take(part.start,size);base=part.start;
+      }
+      const fragment=block.subarray(part.start-base,part.start-base+part.size);
+      clockSegment(fragment,clock);
+      parts.push(fragment);
+      segments.push({at:part.ticks/scale,start:clock/scale,length:part.len/scale});
+      clock+=part.len;
+    }
+    return {bytes:Buffer.concat(parts),mime:'video/mp4' as const,preview:{sourceBytes,trackBytes:total,fetchedBytes:spent,segments}};
+  }
+  async media(id: string, cid: number, maxBytes: number, options: CallOptions, overviewSeconds?:number, clip?:[number,number]): Promise<Media & {preview?:PreviewMap}> {
     bvid(id); integer(cid);
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 64 * 1024 * 1024) throw new BiliError('invalid_input');
     const data = apiData(await this.request('/x/player/playurl', { bvid: id, cid: String(cid), qn: '16', fnval: '1', fnver: '0', fourk: '0' }, options));
     if (!Array.isArray(data.durl) || data.durl.length !== 1 || typeof data.format !== 'string' || !data.format.includes('mp4')) throw new BiliError('unsupported_media');
     const part = record(data.durl[0]);
-    if (typeof part.size === 'number' && part.size > maxBytes) throw new BiliError('too_large');
+    if (typeof part.size === 'number' && part.size > maxBytes) {
+      if(overviewSeconds && Number.isSafeInteger(part.size) && Number.isFinite(overviewSeconds) && overviewSeconds>0)
+        return this.sampleTrack(id,cid,part.size,maxBytes,options,overviewSeconds,clip);
+      throw new BiliError('too_large');
+    }
     const bytes = await this.download(playableUrl(part), maxBytes, options, true);
     if (bytes.length < 12 || bytes.toString('ascii', 4, 8) !== 'ftyp'
       || Number.isSafeInteger(part.size) && part.size > 0 && bytes.length !== part.size) throw new BiliError('unsupported_media');
