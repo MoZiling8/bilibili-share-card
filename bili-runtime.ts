@@ -399,10 +399,19 @@ export class BiliRuntime {
         const ref = this.get(args.videoRef, id);
         const video = 'parts' in ref.video ? ref.video : await this.client.video(ref.video.bvid, options);
         ref.video = video;
-        if(action==='transcribe'){
+        if(action==='transcribe'||action==='transcribe_pair'){
+          const paired=action==='transcribe_pair';
           const part=video.parts.find(x=>x.page===integer(args.part,1));
-          const start=args.fromSeconds,end=args.toSeconds;
-          if(!part||typeof start!=='number'||typeof end!=='number'||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>60||end>part.duration)throw new BiliError('invalid_input');
+          const first=paired?args.first:args.fromSeconds;
+          const second=args.second;
+          const end=paired&&typeof first==='number'?first+16:args.toSeconds;
+          if(!part||typeof first!=='number'||typeof end!=='number'||!Number.isFinite(first)||!Number.isFinite(end)||first<0||end<=first||end-first>60||end>part.duration)
+            throw new BiliError('invalid_input');
+          const ranges=[[first,end]];
+          if(paired){
+            if(typeof second!=='number'||!Number.isFinite(second)||second<end||second+16>part.duration)throw new BiliError('invalid_input');
+            ranges.push([second,second+16]);
+          }
           const binding=this.vision;
           if(!binding?.service.transcribeVideo||!this.client.speechClip)throw new BiliError('vision_unavailable');
           const check=()=>{
@@ -411,28 +420,54 @@ export class BiliRuntime {
           };
           check();
           const signal=AbortSignal.any([binding.signal,options.signal??this.options.signal]);
-          const clip=await this.client.speechClip(video.bvid,part.cid,this.options.config().maxMediaBytes,{...options,signal,assertCurrent:check},part.duration,start,end);
-          check();
-          const media={sessionId:id,mime:'audio/mp4',base64:clip.bytes.toString('base64')};
-          const offer=async()=>{
-            for(let i=0;;i++){
-              check();
-              try{return await binding.service.offerMedia(media,{signal});}
-              catch(e){
-                if((e as {code?:string})?.code!=='busy'||i>=12)throw e;
-                await new Promise(resolve=>setTimeout(resolve,150));
+
+          const prepare=async(start:number,end:number)=>{
+            check();
+            const began=performance.now();
+            const clip=await this.client.speechClip!(video.bvid,part.cid,this.options.config().maxMediaBytes,{...options,signal,assertCurrent:check},part.duration,start,end);
+            check();
+            const media={sessionId:id,mime:'audio/mp4',base64:clip.bytes.toString('base64')};
+            const offer=async()=>{
+              for(let i=0;;i++){
+                check();
+                try{return await binding.service.offerMedia(media,{signal});}
+                catch(e){
+                  if((e as {code?:string})?.code!=='busy'||i>=12)throw e;
+                  await new Promise(resolve=>setTimeout(resolve,150));
+                }
+              }
+            };
+            const offered=await offer();
+            return {from:start,kib:Math.ceil(clip.fetched/1024),trackSeconds:clip.trackSeconds,fetchMs:Math.round(performance.now()-began),
+              input:{sessionId:id,mediaRef:offered.mediaRef,fromSeconds:Math.max(0,start-clip.origin),toSeconds:end-clip.origin}};
+          };
+          const parts:Awaited<ReturnType<typeof prepare>>[]=[];
+          try{
+            // The platform transport remains sequential and subject to its existing limits.
+            for(const [start,stop] of ranges)parts.push(await prepare(start,stop));
+            check();
+            const started=performance.now();
+            const results:(Awaited<ReturnType<typeof binding.service.transcribeVideo>>|null)[]=[];
+            if(paired&&binding.service.transcribePair){
+              results.push(...await binding.service.transcribePair(parts.map(x=>x.input),{signal}));
+            }else{
+              for(const p of parts){
+                check();
+                results.push(await binding.service.transcribeVideo(p.input,{signal}));
               }
             }
-          };
-          const offered=await offer();
-          const input={sessionId:id,mediaRef:offered.mediaRef};
-          try{
             check();
-            const result=await binding.service.transcribeVideo({...input,fromSeconds:Math.max(0,start-clip.origin),toSeconds:end-clip.origin},{signal});
-            check();
-            const line=result.text.replace(/\s+/g,' ').trim().slice(0,2500);
-            return {engine:result.engine,from:start,seconds:result.seconds,trackSeconds:clip.trackSeconds,kib:Math.ceil(clip.fetched/1024),text:line,events:result.events,untrusted:true};
-          }finally{await binding.service.release(input).catch(()=>{});}
+            const wallMs=Math.round(performance.now()-started);
+            const clips=parts.map(({input, ...meta},i)=>{
+              const r=results[i];
+              if(!r)return null;
+              return {...meta,engine:r.engine,seconds:r.seconds,text:r.text.replace(/\s+/g,' ').trim().slice(0,2500),
+                events:r.events,cloudMs:r.cloudMs,decodeMs:r.decodeMs,speechMs:r.speechMs,wallMs,untrusted:true};
+            });
+            return paired?{clips,untrusted:true}:clips[0];
+          }finally{
+            for(const {input} of parts)await binding.service.release({sessionId:id,mediaRef:input.mediaRef}).catch(()=>{});
+          }
         }
         if (action === 'danmaku') {
           if (!this.options.config().danmakuEnabled) throw new BiliError('danmaku_disabled');
