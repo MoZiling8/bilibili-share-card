@@ -541,7 +541,7 @@ export class BiliRuntime {
           if (binding.service.audiovisualApiVersion !== '1.0.0' || typeof binding.service.understand !== 'function') throw new BiliError('vision_unavailable');
           const result = await binding.service.understand({ ...input, visual: true, audio: ['speech'] }, { signal: options.signal });
           prepared = result.visual; audio = result.audio; outcome = result.status;
-        } else prepared = await binding.service.prepare({ ...input, ...(overview?{videoOverview:true,...(cached.preview?{segmentWindows:cached.preview.segments.map(({start,length})=>[start,length])}:{})}:{}), layout: 'frames' }, { signal: options.signal });
+        } else prepared = await binding.service.prepare({ ...input, ...(overview?{videoOverview:true,...(args.readScreen===true?{readScreen:true}:{}),...(cached.preview?{segmentWindows:cached.preview.segments.map(({start,length})=>[start,length])}:{})}:{}), layout: 'frames' }, { signal: options.signal });
         this.checkOperation(identity, options);
         const preview=cached.preview;
         if(windowed && prepared){
