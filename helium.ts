@@ -1,7 +1,7 @@
 /*! SPDX-License-Identifier: AGPL-3.0-only */
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { readFile,unlink,stat } from "node:fs/promises";
+import { readFile,unlink,stat,writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { freemem } from "node:os";
@@ -34,8 +34,11 @@ export async function deepVideo(client:BiliClientContract,bvid:string,part:numbe
     const grant=JSON.parse(await readFile(path,"utf8"));
     await unlink(path);
     const config=JSON.parse(await readFile(join(root,"settings.json"),"utf8"));
-    if(grant.bvid!==bvid||grant.part!==part||grant.owner!==config.owner||config.enabled!==true||
+    if((grant.automatic&&config.autoVideo!==true)||grant.bvid!==bvid||grant.part!==part||grant.owner!==config.owner||config.enabled!==true||
        !(grant.until>=Date.now()&&grant.until<=Date.now()+30000)||!active())return {status:"denied"};
+    const retryFile=join(root,"retry-until");
+    const saved=Number(await readFile(retryFile,"utf8").catch(()=>""));
+    if(Number.isSafeInteger(saved)&&saved<=Date.now()+900000)cooldown=Math.max(cooldown,saved);
     if(Date.now()<cooldown)return {status:"cooldown"};
     if(busy||freemem()<512*1024*1024)return {status:"busy"};
     busy=true;
@@ -54,17 +57,21 @@ export async function deepVideo(client:BiliClientContract,bvid:string,part:numbe
       try{
         await pipe(config.ffmpeg,["-n", "-xerror","-loglevel","error","-threads","2","-protocol_whitelist","pipe","-f","mov","-i","pipe:0",
         "-map","0:v:0","-map","0:a:0?","-map_metadata","-1","-map_chapters","-1","-t",String(page.duration+1),
-        "-vf","fps=6,scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2","-pix_fmt","yuv420p",
-        "-c:v","libx264","-threads","2","-preset","veryfast","-crf","29","-g","48","-c:a","aac","-ac","1","-ar","24000",
+        "-vf","fps=3,scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2","-pix_fmt","yuv420p",
+        "-c:v","libx264","-threads","2","-preset","veryfast","-crf","29","-g","24","-c:a","aac","-ac","1","-ar","24000",
         "-b:a","40k","-movflags","+faststart","-fs","11534336","-f","mp4",temp],media.bytes,AbortSignal.any([signal,AbortSignal.timeout(20000)]),1024);
         if((await stat(temp)).size>10*1024*1024)return {status:"size"};
         clip=await readFile(temp);
       }finally{await unlink(temp).catch(()=>{})}
       if(!active()||JSON.parse(await readFile(join(root,"settings.json"),"utf8")).enabled!==true)return {status:"disabled"};
       const encodeMs=Math.round(performance.now()-start)-fetchMs;
-      const output=await pipe(config.python,["-I","-B",fileURLToPath(new URL("./helium.py",import.meta.url))],clip,AbortSignal.any([signal,AbortSignal.timeout(110000)]),16384);
+      const focus=["emotion","motive","story","motion"].includes(grant.focus)?grant.focus:"general";
+      const output=await pipe(config.python,["-I","-B",fileURLToPath(new URL("./helium.py",import.meta.url)),focus],clip,AbortSignal.any([signal,AbortSignal.timeout(110000)]),16384);
       const result=JSON.parse(output.toString());
-      if(result.status==="http429")cooldown=Date.now()+900000;
+      if(result.status==="http429"){
+        cooldown=Date.now()+900000;
+        await writeFile(retryFile,String(cooldown)).catch(()=>{});
+      }
       else if(result.status!=="ok")cooldown=Date.now()+60000;
       return {...result,fetchMs,encodeMs,untrusted:true};
     }finally{busy=false}

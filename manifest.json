@@ -1,6 +1,6 @@
 {
   "module": "bilibili-share-card",
-  "version": "2027.1.2.1",
+  "version": "2027.1.2.2",
   "files": [
     {
       "source": "qq-main.js",
@@ -189,9 +189,11 @@
     {
       "source": "helium.ts",
       "path": "plugins/surf/sub/bilibili/src/helium.ts",
-      "sha256": "6c6fa9b35313850e4387dad7e69cf87f026a525118c8b7078c30a9fc130c8d23",
+      "sha256": "70f1047319fcb3b81783307676e7c5866d96efdf612d82b415b73cd23ec7aef8",
       "accept": [
+        "70f1047319fcb3b81783307676e7c5866d96efdf612d82b415b73cd23ec7aef8",
         "6c6fa9b35313850e4387dad7e69cf87f026a525118c8b7078c30a9fc130c8d23",
+        "479db11e0eebcd9f518af4f3325d42bdce630f4a228836e40be42a509a1de40d",
         "0bc34f1f652633e0a1a7850f0f2853697f66ee227335e8f52334d6293b0a1650"
       ],
       "create": true,
@@ -200,9 +202,11 @@
     {
       "source": "helium.py",
       "path": "plugins/surf/sub/bilibili/src/helium.py",
-      "sha256": "8397ab2ae9e3fdcf0762479d1ec8297fc1ef635fc306082b40c4fb10f2a2e50a",
+      "sha256": "e8e75cbdec90bd43a12fde33182ac5b897da506ed2ac4762f63746b201effb48",
       "accept": [
+        "e8e75cbdec90bd43a12fde33182ac5b897da506ed2ac4762f63746b201effb48",
         "8397ab2ae9e3fdcf0762479d1ec8297fc1ef635fc306082b40c4fb10f2a2e50a",
+        "b771ebfe231740f0a31a5938918a9867b17eef9edd81c70a83f6865743655921",
         "fd817adb1c0eb0bfe57448738d511053615393fd99c566673ff00c4897ce7069"
       ],
       "create": true,
