@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
  */
+import { deepVideo } from './helium.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { MultimodalToolOutput, OptionalService, ToolSession, TransientToolOutput } from 'whalelife';
 import { BiliError, object, safeError } from './errors.ts';
@@ -399,6 +400,13 @@ export class BiliRuntime {
         const ref = this.get(args.videoRef, id);
         const video = 'parts' in ref.video ? ref.video : await this.client.video(ref.video.bvid, options);
         ref.video = video;
+        if(action==='deep_video'){
+          if(session.permission!=='full'||!this.options.config().audioEnabled||!options.signal||
+             Number((await this.surf.settings()).concurrency??2)<2)return {status:'disabled'};
+          const active=()=>{this.checkOperation(identity,options);return this.options.config().audioEnabled};
+          return await deepVideo(this.client,video.bvid,integer(args.part,1),args.ticket,
+            this.options.config().maxMediaBytes,options.signal,active);
+        }
         if(action==='transcribe'||action==='transcribe_pair'){
           const paired=action==='transcribe_pair';
           const part=video.parts.find(x=>x.page===integer(args.part,1));

@@ -1,6 +1,6 @@
 {
   "module": "bilibili-share-card",
-  "version": "2027.1.1.4",
+  "version": "2027.1.2.1",
   "files": [
     {
       "source": "qq-main.js",
@@ -112,8 +112,9 @@
     {
       "source": "bili-runtime.ts",
       "path": "plugins/surf/sub/bilibili/src/runtime.ts",
-      "sha256": "20c152b8ee0067f09eee62b00b2242dc985a4199c388b54a1309731a946aa08c",
+      "sha256": "607f12d7678ee2449e724dcbd1edde2e08a2c3df628e114071244d2702fab06e",
       "accept": [
+        "607f12d7678ee2449e724dcbd1edde2e08a2c3df628e114071244d2702fab06e",
         "20c152b8ee0067f09eee62b00b2242dc985a4199c388b54a1309731a946aa08c",
         "354eba78b4414f587ed0dde667ac945bcde27e43ea8faad0f3e5684f2b06982f",
         "f44be3d1adf9785524d607a09e6fc41c194cf2e948cbd8885f51719dce4e4069",
@@ -153,8 +154,9 @@
     {
       "source": "bili-index.ts",
       "path": "plugins/surf/sub/bilibili/src/index.ts",
-      "sha256": "e646d3db11a991d6e9e745c96855509d290eed1d3e275b0c62fa64474b2eb799",
+      "sha256": "8d2e90aa85060af27d1ccbdc84d0863d3187b5744c787178a3870e68946ae0ef",
       "accept": [
+        "8d2e90aa85060af27d1ccbdc84d0863d3187b5744c787178a3870e68946ae0ef",
         "e646d3db11a991d6e9e745c96855509d290eed1d3e275b0c62fa64474b2eb799",
         "d042dc6932ee80015868ed33548ffa3d40c231a89433439a6523b9434bbf1261",
         "be412b3753fc017f47adec869c9cec417aa6670d751d981d5f95ebd22acddf8d",
@@ -183,6 +185,28 @@
       ],
       "sha256": "718d746e804a5a0b8fec9db450d79d345fb6e0918e109ece497ae86565c40b4d",
       "create": false
+    },
+    {
+      "source": "helium.ts",
+      "path": "plugins/surf/sub/bilibili/src/helium.ts",
+      "sha256": "6c6fa9b35313850e4387dad7e69cf87f026a525118c8b7078c30a9fc130c8d23",
+      "accept": [
+        "6c6fa9b35313850e4387dad7e69cf87f026a525118c8b7078c30a9fc130c8d23",
+        "0bc34f1f652633e0a1a7850f0f2853697f66ee227335e8f52334d6293b0a1650"
+      ],
+      "create": true,
+      "optionalBase": "plugins/surf/sub/bilibili/src/index.ts"
+    },
+    {
+      "source": "helium.py",
+      "path": "plugins/surf/sub/bilibili/src/helium.py",
+      "sha256": "8397ab2ae9e3fdcf0762479d1ec8297fc1ef635fc306082b40c4fb10f2a2e50a",
+      "accept": [
+        "8397ab2ae9e3fdcf0762479d1ec8297fc1ef635fc306082b40c4fb10f2a2e50a",
+        "fd817adb1c0eb0bfe57448738d511053615393fd99c566673ff00c4897ce7069"
+      ],
+      "create": true,
+      "optionalBase": "plugins/surf/sub/bilibili/src/index.ts"
     }
   ]
 }
