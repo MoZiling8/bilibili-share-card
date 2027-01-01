@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][ValidatePattern('^[1-9][0-9]{4,14}$')][string]$OwnerQQ,
       [Parameter(Mandatory)][switch]$UnbilledProject,
+      [switch]$AutoVideo,
       [ValidateRange(0,65535)][int]$LoopbackProxyPort=0)
 $ErrorActionPreference='Stop'
 if (!$UnbilledProject -or !$IsWindows -or $PSVersionTable.PSVersion.Major -lt 7) {throw 'Windows PowerShell 7 and confirmed unbilled project required'}
@@ -19,7 +20,7 @@ if($secret.Length -lt 20){throw 'Invalid key'}
 $raw=[Text.Encoding]::UTF8.GetBytes([Net.NetworkCredential]::new('', $secret).Password)
 try {
  $blob=[Security.Cryptography.ProtectedData]::Protect($raw,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
- $cfg=@{enabled=$true;owner=(Get-HeliumDigest ([Text.Encoding]::UTF8.GetBytes("direct:"+$OwnerQQ)));keyHash=(Get-HeliumDigest $raw);python=$python;ffmpeg=$ffmpeg;loopbackProxyPort=$LoopbackProxyPort}
+ $cfg=@{enabled=$true;autoVideo=$AutoVideo.IsPresent;owner=(Get-HeliumDigest ([Text.Encoding]::UTF8.GetBytes("direct:"+$OwnerQQ)));keyHash=(Get-HeliumDigest $raw);python=$python;ffmpeg=$ffmpeg;loopbackProxyPort=$LoopbackProxyPort}
  New-Item -ItemType Directory -Path $dir|Out-Null
  [IO.File]::WriteAllBytes((Join-Path $dir 'free.dpapi'),$blob)
  $cfg|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $dir 'settings.json') -Encoding utf8NoBOM

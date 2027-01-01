@@ -1,5 +1,18 @@
 # B 站分享卡片
 
+## 2027.1.2.2 私聊视频深度分析
+
+在指定 QQ 私聊可选启用智能判断。只发链接时按站内标题、分 P 时长和已有字幕中的对话转折筛选剧情类视频，带问题时优先识别情绪、动机、剧情或连续动作。只处理单条规范链接，复杂多任务沿用原流程。保留「深度分析 链接」手动入口。Helium 结果通过校验后中止多余的常规识别，失败时继续用常规结果。请同时更新 core-image-routing 与 bilibili-share-card 并重启。 [下载八模块合集](https://github.com/MoZiling8/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。
+
+可选功能，未配置时自动回退。仅支持 Windows，需 Python 3、requests、FFmpeg 和 PowerShell 7。请自行确认 Google 项目未开通结算且模型仍支持免费层。Google 免费层可能使用上传内容改进产品。密钥固定到配置时选择的项目密钥，程序无法判断后续结算变更。请勿使用计费项目，变更结算前请先停用。
+
+在鲸鱼运行账户下手动运行随包的 setup-helium.ps1，参数用 -OwnerQQ 指定自己的 QQ 号，并在确认未开通结算后添加 -UnbilledProject。默认只响应明确的深度分析指令。加 -AutoVideo 可开启自动判断，已有配置可将 settings.json 的 autoVideo 设置为 true，设为 false 关闭自动判断。仅在需要时用 -LoopbackProxyPort 指定受信任的本机 HTTP 代理端口。通过隐藏输入框输入密钥，不要把密钥写进命令、仓库或日志。账户需有 full 权限，B 站声音功能须启用，浏览并发至少为 2。
+
+只匿名下载可公开获取的普通 B 站 MP4，最长 10 分钟，遵守插件下载上限，转码后最多 10 MiB。只向 Google 提交视频和固定问题，按本地分类选择预设提示，不提交提问原文和聊天记录。深度模式与普通识别并行，可能产生两路流量。仅明确的 503 UNAVAILABLE 在剩余时间允许时退避重试一次。429 时保存 15 分钟冷却时间，重启继续生效。缺少对白时尽量保留可见动作。429、超时、资源不足或不支持时返回常规结果，不能保证每次成功。流式内容收齐并确认正常结束才采用。
+
+配置只保存在当前账户的 %LOCALAPPDATA%\WhaleLife-Helium。将 settings.json 的 enabled 设为 false 可停用。回滚程序不会删除私有配置。彻底移除时先停用并等待在途任务结束，自行备份并移走该目录。离线测试可在安装后的鲸鱼根目录运行 python -B 测试文件路径，使用随包的 test-helium.py。
+
+
 ## 2027.1.2.1 私聊视频深度分析
 
 仅在指定 QQ 私聊明确输入「深度分析 https://www.bilibili.com/video/BV…」时尝试 Google Helium Low，普通链接沿用常规处理。剧情视频分段抽听，证据不足时缩短回复，避免分行刷屏。需要同时更新 core-image-routing 与 bilibili-share-card 并重启。 [下载八模块合集](https://github.com/MoZiling8/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。
